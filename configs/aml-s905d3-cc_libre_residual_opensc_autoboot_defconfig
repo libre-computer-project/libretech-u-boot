@@ -1,0 +1,299 @@
+# LOCAL TEST ONLY -- AML-S905D3-CC (Solitude) opensc chain that AUTOBOOTS the
+# installed Debian from eMMC (N23, 2026-09-28). NOT a shipping configuration.
+# Used by LBS aml-s905d3-cc-libre-residual-opensc-autoboot. Plan:
+# internal design notes steps 4-5.
+#
+# Relative to aml-s905d3-cc_libre_residual_opensc_defconfig it changes exactly
+# three symbols (PREBOOT kept, so residual-scmi-done still proves the SC is live
+# before booti):
+#   CONFIG_BOOTDELAY=-2   autoboot with no abort check (common/autoboot.c), so
+#                         stray console RX cannot stop it;
+#   CONFIG_BOOTCOMMAND    the 2026-09-12 proven sequence from topic/sm1-autoboot
+#                         aml-s905d3-cc_libre_residual_btrfs_syspll_autoboot_defconfig
+#                         with cpufreq.off=1 appended to bootargs (the DVFS
+#                         defect kills 6.12.33 at [21.02] without it), re-fit
+#                         to the libre load map: the compressed image loads at
+#                         ${kernel_comp_addr_r} and unzips into ${kernel_addr_r}
+#                         (the 09-12 sequence unzipped to 0x0d000000, which is
+#                         inside the libre ramdisk slot -- booti refused it,
+#                         n23g). Measured booting four CPUs, n23h;
+#   CONFIG_CMD_BTRFS=y    the installed /boot is btrfs on mmc 0:2.
+#
+# --- inherited opensc header ---
+# AML-S905D3-CC (Solitude) residual chain + the P0-2 SCMI
+# BASE bring-up (2026-08-20). Open amlogic-g12a.bin --bl30sig, fed through the
+# existing spl-g12a-scp.c SCPI. See internal design notes 8.7 /
+# scmi-sm1-port.md P0-2.
+#
+# Replaces the fragment stack
+#   aml-s905d3-cc_defconfig + spl-g12a.config + tpl-spl-chain-g12a.config
+#   + tpl-g12a-usb-residual.config + aml-s905d3-cc-residual-scmi.config
+#
+# Relative to aml-s905d3-cc_libre_residual_defconfig this turns on the NS SCMI
+# agent (mailbox/MHU, clk, power-domain, `scmi` command), replaces the boot flow
+# with a one-shot SCMI probe PREBOOT, and drops the video/splash + USB-keyboard
+# stack so the console is serial-only for the measurement.
+#
+# The LBS target additionally passes ATF_MAKE_FLAGS="AML_SCMI=1" and an
+# externally staged SCP blob; those are build-system inputs, not Kconfig, and
+# stay in the LBS config file.
+#
+# CONFIG_SPL_SIZE_LIMIT=0x30000 -- the DRAM stage's real ceiling. Under the
+# chain the SPL is packed into the combined image between the amlimage-signed
+# SRAM stage and the FIT, so its room is MESON_G12A_SPL_OFFSET (0x10000) ->
+# MESON_G12A_FIT_OFFSET (0x40000) = 0x30000, 196608 B, which is also exactly
+# what MESON_G12A_SPL_MAX_SIZE says the TPL fetches. Left unset the symbol
+# resolves to 0x0 -- common/spl/Kconfig defaults it to 0xb000 only for
+# ARCH_MESON && MESON_GX, and SM1 is MESON_G12A -- and size_check is skipped
+# entirely. g12a-handoff.h static_asserts SPL_SIZE_LIMIT against both bounds.
+#
+CONFIG_ARM=y
+CONFIG_SYS_VENDOR="libre-computer"
+CONFIG_SYS_BOARD="aml-s905d3-cc"
+CONFIG_COUNTER_FREQUENCY=24000000
+CONFIG_ARCH_MESON=y
+CONFIG_TEXT_BASE=0x01000000
+CONFIG_SYS_MALLOC_LEN=0x8000000
+CONFIG_SPL_LIBCOMMON_SUPPORT=y
+CONFIG_ENV_SOURCE_FILE="../common/boot"
+CONFIG_NR_DRAM_BANKS=1
+CONFIG_HAS_CUSTOM_SYS_INIT_SP_ADDR=y
+CONFIG_CUSTOM_SYS_INIT_SP_ADDR=0x20000000
+CONFIG_SF_DEFAULT_SPEED=100000000
+CONFIG_ENV_SIZE=0x2000
+CONFIG_DM_GPIO=y
+CONFIG_DEFAULT_DEVICE_TREE="amlogic/meson-sm1-s905d3-libretech-cc-libre"
+CONFIG_OF_LIBFDT_OVERLAY=y
+CONFIG_DM_RESET=y
+CONFIG_MESON_G12A=y
+CONFIG_MESON_G12A_XPL_CHAIN=y
+CONFIG_MESON_G12A_LIBRE_SECURE_LAYOUT=y
+CONFIG_TPL_MESON_G12A_USB_RESIDUAL=y
+CONFIG_SPL_SYS_MALLOC_F_LEN=0x1000
+CONFIG_SPL_MMC=y
+CONFIG_SPL_SERIAL=y
+CONFIG_TPL_TEXT_BASE=0xfffa1000
+CONFIG_TPL_STACK=0xfffb3000
+CONFIG_TPL_LIBCOMMON_SUPPORT=y
+CONFIG_TPL_LIBGENERIC_SUPPORT=y
+CONFIG_TPL_SERIAL=y
+CONFIG_SPL_DRIVERS_MISC=y
+CONFIG_SPL_STACK=0xfffb3000
+CONFIG_SPL_TEXT_BASE=0x08000000
+CONFIG_SPL_HAS_BSS_LINKER_SECTION=y
+CONFIG_SPL_BSS_START_ADDR=0xfffb0000
+CONFIG_SPL_BSS_MAX_SIZE=0x1000
+CONFIG_SYS_LOAD_ADDR=0x1000000
+CONFIG_SPL_SIZE_LIMIT=0x30000
+CONFIG_SPL=y
+CONFIG_DEBUG_UART_BASE=0xff803000
+CONFIG_DEBUG_UART_CLOCK=24000000
+CONFIG_IDENT_STRING=" Libre Computer AML-S905D3-CC Solitude"
+CONFIG_ARMV8_UDELAY_EVENT_STREAM=y
+CONFIG_ARMV8_CRYPTO=y
+CONFIG_TPL_MAX_SIZE=0xf000
+CONFIG_TPL_SIZE_LIMIT=0xf000
+CONFIG_DEBUG_UART=y
+# CONFIG_LOCALVERSION_AUTO is not set
+CONFIG_LTO=y
+CONFIG_REMAKE_ELF=y
+CONFIG_EFI_RUNTIME_UPDATE_CAPSULE=y
+CONFIG_EFI_CAPSULE_ON_DISK=y
+CONFIG_EFI_CAPSULE_FIRMWARE_RAW=y
+CONFIG_EFI_CAPSULE_AUTHENTICATE=y
+CONFIG_EFI_CAPSULE_CRT_FILE="board/libre-computer/common/eficapsule.pub.pem"
+CONFIG_EFI_IP4_CONFIG2_PROTOCOL=y
+CONFIG_EFI_HTTP_PROTOCOL=y
+CONFIG_EFI_SCROLL_ON_CLEAR_SCREEN=y
+CONFIG_EFI_HTTP_BOOT=y
+# CONFIG_BOOTEFI_HELLO_COMPILE is not set
+# CONFIG_BOOTEFI_TESTAPP_COMPILE is not set
+CONFIG_FIT=y
+CONFIG_FIT_SIGNATURE=y
+CONFIG_FIT_VERBOSE=y
+CONFIG_SPL_FIT_PRINT=y
+CONFIG_SPL_LOAD_FIT=y
+CONFIG_SPL_LOAD_FIT_ADDRESS=0x02000000
+CONFIG_SPL_FIT_IMAGE_POST_PROCESS=y
+CONFIG_BOOTSTD_FULL=y
+# CONFIG_DISTRO_DEFAULTS is not set
+CONFIG_BOOTDELAY=-2
+CONFIG_OF_BOARD_SETUP=y
+CONFIG_BOOTCOMMAND="echo AUTOBOOT_7f3a_START; mmc dev 0; load mmc 0:2 ${kernel_comp_addr_r} /boot/vmlinuz-6.12.33-gae520431d70d; load mmc 0:2 ${ramdisk_addr_r} /boot/initrd.img-6.12.33-gae520431d70d; setenv ramdisk_size ${filesize}; setexpr zh ${kernel_comp_addr_r} + 8; setexpr.l zo *${zh}; setexpr zs ${kernel_comp_addr_r} + ${zo}; echo AUTOBOOT_7f3a_ZOFF zo=${zo} zs=${zs}; unzip ${zs} ${kernel_addr_r}; load mmc 0:2 0x20000000 /usr/lib/linux-image-6.12.33-gae520431d70d/amlogic/meson-sm1-s905d3-libretech-cc.dtb; setenv bootargs root=UUID=a9812dd2-63a9-4fdc-b0e7-8b3e6353ab18 ro noquiet spidev.bufsiz=4194304 earlycon keep_bootcon console=ttyAML0,115200 ignore_loglevel cpufreq.off=1; echo AUTOBOOT_7f3a_BOOTI; booti ${kernel_addr_r} ${ramdisk_addr_r}:${ramdisk_size} 0x20000000"
+CONFIG_USE_PREBOOT=y
+CONFIG_PREBOOT="echo residual-scmi-nodfu; printenv stdin stdout stderr; scmi info; echo residual-scmi-done"
+CONFIG_BOARD_CONFIG=y
+CONFIG_SILENT_CONSOLE=y
+# CONFIG_SPL_SILENT_CONSOLE is not set
+# CONFIG_TPL_SILENT_CONSOLE is not set
+CONFIG_SILENT_U_BOOT_ONLY=y
+CONFIG_SILENT_CONSOLE_UNTIL_ENV=y
+CONFIG_CONSOLE_MUX=y
+CONFIG_SYS_CONSOLE_INFO_QUIET=y
+# CONFIG_DISPLAY_CPUINFO is not set
+# CONFIG_DISPLAY_BOARDINFO is not set
+# CONFIG_SPL_CYCLIC is not set
+CONFIG_MISC_INIT_R=y
+CONFIG_SPL_MAX_SIZE=0x40000
+CONFIG_SPL_SHOW_ERRORS=y
+CONFIG_SPL_LEGACY_IMAGE_FORMAT=y
+CONFIG_SPL_SYS_MALLOC_SIMPLE=y
+# CONFIG_SPL_SHARES_INIT_SP_ADDR is not set
+CONFIG_SPL_HAVE_INIT_STACK=y
+CONFIG_SPL_SYS_MMCSD_RAW_MODE=y
+CONFIG_SYS_MMCSD_RAW_MODE_U_BOOT_SECTOR=0x100
+# CONFIG_SYS_MMCSD_FS_BOOT is not set
+CONFIG_SPL_MMC_TINY=y
+CONFIG_SPL_RAM_DEVICE=y
+CONFIG_SPL_ATF=y
+CONFIG_TPL=y
+CONFIG_TPL_SYS_MALLOC_SIMPLE=y
+CONFIG_TPL_HAVE_INIT_STACK=y
+# CONFIG_CMDLINE_EDITING is not set
+CONFIG_SYS_MAXARGS=32
+# CONFIG_CMD_BDI is not set
+CONFIG_CMD_SMBIOS=y
+# CONFIG_BOOTM_PLAN9 is not set
+# CONFIG_BOOTM_RTEMS is not set
+# CONFIG_BOOTM_VXWORKS is not set
+CONFIG_CMD_BOOTMENU=y
+# CONFIG_CMD_IMI is not set
+CONFIG_CMD_NVEDIT_EFI=y
+CONFIG_CMD_BINOP=y
+CONFIG_CRC32_VERIFY=y
+CONFIG_CMD_MD5SUM=y
+CONFIG_MD5SUM_VERIFY=y
+CONFIG_CMD_SHA1SUM=y
+CONFIG_SHA1SUM_VERIFY=y
+CONFIG_CMD_ADC=y
+CONFIG_CMD_DFU=y
+CONFIG_CMD_GPIO=y
+CONFIG_CMD_GPIO_READ=y
+CONFIG_CMD_GPT=y
+CONFIG_CMD_I2C=y
+# CONFIG_CMD_LOADS is not set
+CONFIG_CMD_LSBLK=y
+CONFIG_CMD_MBR=y
+CONFIG_CMD_MMC=y
+CONFIG_CMD_MMC_REG=y
+CONFIG_MMC_SPEED_MODE_SET=y
+CONFIG_CMD_POWEROFF=y
+CONFIG_CMD_READ=y
+CONFIG_CMD_SPI=y
+CONFIG_CMD_USB=y
+CONFIG_CMD_USB_MASS_STORAGE=y
+CONFIG_CMD_UMS_ABORT_KEYED=y
+CONFIG_CMD_WDT=y
+CONFIG_CMD_WRITE=y
+CONFIG_CMD_CAT=y
+CONFIG_CMD_SETEXPR_FMT=y
+CONFIG_CMD_CLS=y
+CONFIG_CMD_EFIDEBUG=y
+CONFIG_CMD_INI=y
+CONFIG_CMD_TIME=y
+CONFIG_CMD_PAUSE=y
+CONFIG_CMD_RNG=y
+CONFIG_CMD_KASLRSEED=y
+CONFIG_CMD_SYSBOOT=y
+CONFIG_CMD_REGULATOR=y
+CONFIG_CMD_HASH=y
+CONFIG_HASH_VERIFY=y
+CONFIG_CMD_SCMI=y
+CONFIG_CMD_BTRFS=y
+# CONFIG_SPL_EFI_PARTITION is not set
+CONFIG_PARTITION_TYPE_GUID=y
+CONFIG_OF_CONTROL=y
+CONFIG_SPL_OF_CONTROL=y
+CONFIG_ENV_IS_IN_FAT=y
+CONFIG_ENV_FAT_DEVICE_AND_PART=":auto"
+CONFIG_ENV_RELOC_GD_ENV_ADDR=y
+CONFIG_NET_LWIP=y
+CONFIG_NET_RANDOM_ETHADDR=y
+CONFIG_SPL_DM=y
+CONFIG_SPL_OF_TRANSLATE=y
+# CONFIG_OFNODE_MULTI_TREE is not set
+CONFIG_SARADC_MESON=y
+CONFIG_LBA48=y
+CONFIG_SYS_64BIT_LBA=y
+CONFIG_BUTTON=y
+CONFIG_BUTTON_ADC=y
+CONFIG_CLK_SCMI=y
+CONFIG_DFU_TIMEOUT=y
+CONFIG_DFU_MMC=y
+CONFIG_DFU_RAM=y
+CONFIG_DFU_SF=y
+CONFIG_SET_DFU_ALT_INFO=y
+CONFIG_SCMI_FIRMWARE=y
+CONFIG_SCMI_BASE_PROBE_OPTIONAL=y
+CONFIG_SCMI_RESIDUAL_DIAG=y
+# CONFIG_SCMI_AGENT_SMCCC is not set
+CONFIG_DM_I2C=y
+# CONFIG_SPL_DM_I2C is not set
+CONFIG_SYS_I2C_MESON=y
+CONFIG_DM_KEYBOARD=y
+CONFIG_LED=y
+CONFIG_LED_GPIO=y
+CONFIG_DM_MAILBOX=y
+CONFIG_MESON_MHU=y
+CONFIG_SUPPORT_EMMC_RPMB=y
+CONFIG_SUPPORT_EMMC_BOOT=y
+CONFIG_MMC_MESON_GX=y
+CONFIG_MTD=y
+CONFIG_DM_MTD=y
+CONFIG_DM_SPI_FLASH=y
+CONFIG_BOOTDEV_SPI_FLASH=y
+CONFIG_SPI_FLASH_SFDP_SUPPORT=y
+CONFIG_SPI_FLASH_GIGADEVICE=y
+CONFIG_SPI_FLASH_SPANSION=y
+# CONFIG_SPI_FLASH_USE_4K_SECTORS is not set
+CONFIG_DM_MDIO=y
+CONFIG_DM_MDIO_MUX=y
+CONFIG_ETH_DESIGNWARE_MESON8B=y
+CONFIG_MDIO_MUX_MESON_G12A=y
+CONFIG_PHY_REALTEK=y
+CONFIG_RTL8211F_PHY_FORCE_EEE_RXC_ON=y
+CONFIG_MESON_G12A_USB_PHY=y
+CONFIG_PINCTRL=y
+CONFIG_PINCTRL_MESON_G12A=y
+CONFIG_POWER_DOMAIN=y
+CONFIG_MESON_EE_POWER_DOMAIN=y
+CONFIG_SCMI_POWER_DOMAIN=y
+CONFIG_DM_REGULATOR=y
+CONFIG_DM_REGULATOR_FIXED=y
+# CONFIG_SPECIFY_CONSOLE_INDEX is not set
+# CONFIG_SPL_SERIAL_PRESENT is not set
+CONFIG_DEBUG_UART_ANNOUNCE=y
+CONFIG_DEBUG_UART_SKIP_INIT=y
+CONFIG_MESON_SERIAL=y
+CONFIG_SPI=y
+CONFIG_DM_SPI=y
+CONFIG_MESON_SPIFC=y
+CONFIG_SYSINFO=y
+CONFIG_SYSINFO_SMBIOS=y
+CONFIG_SYSRESET_CMD_POWEROFF=y
+CONFIG_USB=y
+CONFIG_DM_USB_GADGET=y
+CONFIG_USB_XHCI_HCD=y
+CONFIG_USB_XHCI_DWC3=y
+CONFIG_USB_DWC3=y
+# CONFIG_USB_DWC3_GADGET is not set
+CONFIG_USB_DWC3_MESON_G12A=y
+CONFIG_USB_GADGET=y
+CONFIG_USB_GADGET_MANUFACTURER="Libre Computer"
+CONFIG_USB_GADGET_PRODUCT="Solitude"
+CONFIG_USB_GADGET_VENDOR_NUM=0x1b8e
+CONFIG_USB_GADGET_PRODUCT_NUM=0xfada
+CONFIG_USB_GADGET_DWC2_OTG=y
+CONFIG_USB_GADGET_DWC2_OTG_PHY_BUS_WIDTH_8=y
+CONFIG_USB_GADGET_VBUS_DRAW=500
+CONFIG_USB_GADGET_DOWNLOAD=y
+CONFIG_USB_FUNCTION_ACM=y
+# CONFIG_WATCHDOG_AUTOSTART is not set
+CONFIG_WDT=y
+CONFIG_WDT_MESON_GXBB=y
+CONFIG_DYNAMIC_CRC_TABLE=y
+# CONFIG_RANDOM_UUID is not set
+CONFIG_SPL_CRC32=y
+# CONFIG_SPL_SHA1 is not set
+# CONFIG_SPL_SHA256 is not set
+# CONFIG_VPL_LZMA is not set

@@ -166,13 +166,37 @@ ulong video_get_fb(void)
 	return 0;
 }
 
+/*
+ * video_clip_rect() - Clip a rectangle to the display
+ *
+ * Callers compute boxes from text extents plus insets and can reach past the
+ * display's edge; an unclipped row then overruns into the next one, and the
+ * last row past the end of the frame buffer.
+ *
+ * Return: true if anything of the rectangle is left to draw
+ */
+static bool video_clip_rect(struct video_priv *priv, int *x0, int *y0, int *x1,
+			    int *y1)
+{
+	*x0 = max(*x0, 0);
+	*y0 = max(*y0, 0);
+	*x1 = min(*x1, (int)priv->xsize);
+	*y1 = min(*y1, (int)priv->ysize);
+
+	return *x0 < *x1 && *y0 < *y1;
+}
+
 int video_fill_part(struct udevice *dev, int xstart, int ystart, int xend,
 		    int yend, u32 colour)
 {
 	struct video_priv *priv = dev_get_uclass_priv(dev);
 	void *start, *line;
-	int pixels = xend - xstart;
+	int pixels;
 	int row, i;
+
+	if (!video_clip_rect(priv, &xstart, &ystart, &xend, &yend))
+		return 0;
+	pixels = xend - xstart;
 
 	start = priv->fb + ystart * priv->line_length;
 	start += xstart * VNBYTES(priv->bpix);
@@ -223,8 +247,13 @@ int video_draw_box(struct udevice *dev, int x0, int y0, int x1, int y1,
 	struct video_priv *priv = dev_get_uclass_priv(dev);
 	int pbytes = VNBYTES(priv->bpix);
 	void *start, *line;
-	int pixels = x1 - x0;
+	int pixels;
 	int row;
+
+	if (!video_clip_rect(priv, &x0, &y0, &x1, &y1))
+		return 0;
+	pixels = x1 - x0;
+	width = min(width, min(pixels, y1 - y0) / 2);
 
 	start = priv->fb + y0 * priv->line_length;
 	start += x0 * pbytes;
@@ -406,13 +435,29 @@ void video_set_default_colors(struct udevice *dev, bool invert)
 void video_damage(struct udevice *vid, int x, int y, int width, int height)
 {
 	struct video_priv *priv = dev_get_uclass_priv(vid);
-	int xend = x + width;
-	int yend = y + height;
+	int xend, yend;
 
-	if (x > priv->xsize)
+	/* Clamp negative origins: a negative xstart would reach the
+	 * consumer (e.g. a u16 display window register) as a huge value.
+	 */
+	if (x < 0) {
+		width += x;
+		x = 0;
+	}
+	if (y < 0) {
+		height += y;
+		y = 0;
+	}
+	if (width <= 0 || height <= 0)
 		return;
 
-	if (y > priv->ysize)
+	xend = x + width;
+	yend = y + height;
+
+	if (x >= priv->xsize)
+		return;
+
+	if (y >= priv->ysize)
 		return;
 
 	if (xend > priv->xsize)
@@ -497,6 +542,10 @@ int video_sync(struct udevice *vid, bool force)
 	struct video_ops *ops = video_get_ops(vid);
 	int ret;
 
+	if (CONFIG_IS_ENABLED(CYCLIC) && !force &&
+	    get_timer(priv->last_sync) < CONFIG_VIDEO_SYNC_MS)
+		return 0;
+
 	if (IS_ENABLED(CONFIG_VIDEO_COPY))
 		video_flush_copy(vid);
 
@@ -505,10 +554,6 @@ int video_sync(struct udevice *vid, bool force)
 		if (ret)
 			return ret;
 	}
-
-	if (CONFIG_IS_ENABLED(CYCLIC) && !force &&
-	    get_timer(priv->last_sync) < CONFIG_VIDEO_SYNC_MS)
-		return 0;
 
 	video_flush_dcache(vid, false);
 
@@ -729,13 +774,20 @@ static int video_post_probe(struct udevice *dev)
 	}
 
 	/* register cyclic as soon as the first video device is probed */
-	if (CONFIG_IS_ENABLED(CYCLIC) && (gd->flags && GD_FLG_RELOC) &&
+	if (CONFIG_IS_ENABLED(CYCLIC) && (gd->flags & GD_FLG_RELOC) &&
 	    !uc_priv->cyc_active) {
 		uint ms = CONFIG_IF_ENABLED_INT(CYCLIC, VIDEO_SYNC_CYCLIC_MS);
 
-		cyclic_register(&uc_priv->cyc, video_idle, ms * 1000,
-				"video_idle");
-		uc_priv->cyc_active = true;
+		/*
+		 * 0 disables the idle sync. Without this guard a 0-period
+		 * cyclic is "due" on every schedule() call, force-syncing
+		 * constantly -- the opposite of the configured intent.
+		 */
+		if (ms) {
+			cyclic_register(&uc_priv->cyc, video_idle, ms * 1000,
+					"video_idle");
+			uc_priv->cyc_active = true;
+		}
 	}
 
 	return 0;
